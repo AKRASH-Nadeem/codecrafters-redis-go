@@ -13,9 +13,10 @@ import (
 )
 
 const host = "127.0.0.1"
-const port = "1234"
 
-// const port = "6379"
+// const port = "1234"
+
+const port = "6379"
 
 type commandHandler func(c net.Conn, args []resp.Value) error
 
