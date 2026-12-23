@@ -1,50 +1,107 @@
 package main
 
 import (
+	"bufio"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"os"
-	"sync"
+	"strings"
+
+	"github.com/codecrafters-io/redis-starter-go/app/resp"
 )
 
-// Ensures gofmt doesn't remove the "net" and "os" imports in stage 1 (feel free to remove this!)
-var _ = net.Listen
-var _ = os.Exit
-
 const host = "127.0.0.1"
-const port = "6379"
+const port = "1234"
 
-func handleConnection(con net.Conn, wg *sync.WaitGroup) error {
+// const port = "6379"
+
+type commandHandler func(c net.Conn, args []resp.Value) error
+
+func echoHandler(c net.Conn, args []resp.Value) error {
+	RESPByte, err := args[0].Marshal()
+	if err != nil {
+		return err
+	}
+	_, err = c.Write(RESPByte)
+	return err
+}
+
+func pingHandler(c net.Conn, args []resp.Value) error {
+	v := resp.Value{
+		Typ: resp.SimpleString,
+		Str: "PONG",
+	}
+	RESPByte, err := v.Marshal()
+	_, err = c.Write(RESPByte)
+	return err
+}
+
+var handlers = map[string]commandHandler{
+	"ECHO": echoHandler,
+	"PING": pingHandler,
+}
+
+func commandDispatcher(v resp.Value, c net.Conn) error {
+	var command string
+	args := make([]resp.Value, 0)
+	switch v.Typ {
+	case resp.SimpleString:
+		command = strings.ToUpper(v.Str)
+		args = append(args, resp.Value{})
+	case resp.Array:
+		command = strings.ToUpper(v.Array[0].String())
+		args = append(args, v.Array[1:]...)
+	}
+	handler, ok := handlers[command]
+	if !ok {
+		_, err := c.Write([]byte("-ERR unkown Command '" + command + "'\r\n"))
+		return err
+	}
+	return handler(c, args)
+}
+
+func handleConnection(con net.Conn) error {
 	defer con.Close()
-	defer wg.Done()
 	remote_con := con.RemoteAddr().String()
 	fmt.Println("Connection received...", remote_con)
-	data := make([]byte, 4096)
+	Reader := bufio.NewReader(con)
 	for {
 		// _ = con.SetReadDeadline(time.Now().Add(30 * time.Second))
-		n, err := con.Read(data)
-		if n > 0 {
-			fmt.Print(remote_con, "> ", string(data[:n]))
-			con.Write([]byte("+PONG\r\n"))
-		}
+		RESPValue, err := resp.ReadRESP(Reader)
 		if err != nil {
+			if errors.Is(err, resp.ErrUnexpectedRESPType) {
+				fmt.Println(err.Error())
+				response_ := resp.Value{
+					Typ: resp.Error,
+					Str: "unknown command",
+				}
+				response_bytes, err := response_.Marshal()
+				if err != nil {
+					fmt.Println("Err: ", err.Error())
+					break
+				}
+				fmt.Println(string(response_bytes))
+				con.Write(response_bytes)
+				continue
+			}
 			if !errors.Is(err, io.EOF) {
-				return err
+				fmt.Println(err)
 			}
 			break
 		}
+		fmt.Println(con.RemoteAddr().String()+">", RESPValue)
+		commandDispatcher(RESPValue, con)
+		Reader.Discard(Reader.Buffered())
 	}
 	return nil
 }
 
 func main() {
-	var wg sync.WaitGroup
 	// You can use print statements as follows for debugging, they'll be visible when running tests.
 	fmt.Println("Logs from your program will appear here!")
 
-	// Uncomment the code below to pass the first stage
 	address := fmt.Sprintf("%s:%s", host, port)
 	l, err := net.Listen("tcp", address)
 	if err != nil {
@@ -58,8 +115,6 @@ func main() {
 			fmt.Println("Error accepting connection: ", err.Error())
 			os.Exit(1)
 		}
-		wg.Add(1)
-		go handleConnection(con, &wg)
+		go handleConnection(con)
 	}
-
 }
