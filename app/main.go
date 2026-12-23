@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/codecrafters-io/redis-starter-go/app/resp"
+	"github.com/codecrafters-io/redis-starter-go/app/server"
 )
 
 const host = "127.0.0.1"
@@ -18,44 +19,21 @@ const host = "127.0.0.1"
 
 const port = "6379"
 
-type commandHandler func(c net.Conn, args []resp.Value) error
-
-func echoHandler(c net.Conn, args []resp.Value) error {
-	RESPByte, err := args[0].Marshal()
-	if err != nil {
-		return err
-	}
-	_, err = c.Write(RESPByte)
-	return err
-}
-
-func pingHandler(c net.Conn, args []resp.Value) error {
-	v := resp.Value{
-		Typ: resp.SimpleString,
-		Str: "PONG",
-	}
-	RESPByte, err := v.Marshal()
-	_, err = c.Write(RESPByte)
-	return err
-}
-
-var handlers = map[string]commandHandler{
-	"ECHO": echoHandler,
-	"PING": pingHandler,
-}
+var RedisStore *server.Store = server.NewStore()
+var Server *server.Server = server.NewServer(RedisStore)
 
 func commandDispatcher(v resp.Value, c net.Conn) error {
 	var command string
 	args := make([]resp.Value, 0)
 	switch v.Typ {
 	case resp.SimpleString:
-		command = strings.ToUpper(v.Str)
+		command = v.Str
 		args = append(args, resp.Value{})
 	case resp.Array:
-		command = strings.ToUpper(v.Array[0].String())
+		command = v.Array[0].String()
 		args = append(args, v.Array[1:]...)
 	}
-	handler, ok := handlers[command]
+	handler, ok := Server.Handlers[strings.ToUpper(command)]
 	if !ok {
 		_, err := c.Write([]byte("-ERR unkown Command '" + command + "'\r\n"))
 		return err
@@ -74,6 +52,7 @@ func handleConnection(con net.Conn) error {
 		if err != nil {
 			if errors.Is(err, resp.ErrUnexpectedRESPType) {
 				fmt.Println(err.Error())
+				_, _ = Reader.Discard(Reader.Buffered())
 				response_ := resp.Value{
 					Typ: resp.Error,
 					Str: "unknown command",
@@ -93,8 +72,22 @@ func handleConnection(con net.Conn) error {
 			break
 		}
 		fmt.Println(con.RemoteAddr().String()+">", RESPValue)
-		commandDispatcher(RESPValue, con)
-		Reader.Discard(Reader.Buffered())
+		error := commandDispatcher(RESPValue, con)
+		if error != nil {
+			ErrorVal := resp.Value{
+				Typ: resp.Error,
+				Str: "(error) " + error.Error(),
+			}
+			ErrorByte, e := ErrorVal.Marshal()
+			if e != nil {
+				fmt.Println("Error Parsing : ", e.Error())
+				break
+			}
+
+			if _, wErr := con.Write(ErrorByte); wErr != nil {
+				fmt.Println("Error Sending Data : ", wErr.Error())
+			}
+		}
 	}
 	return nil
 }
