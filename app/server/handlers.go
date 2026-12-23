@@ -3,6 +3,9 @@ package server
 import (
 	"errors"
 	"net"
+	"strconv"
+	"strings"
+	"time"
 
 	"github.com/codecrafters-io/redis-starter-go/app/resp"
 )
@@ -47,7 +50,28 @@ func (s *Server) PingHandler(c net.Conn, args []resp.Value) error {
 
 func (s *Server) SetHandler(c net.Conn, args []resp.Value) error {
 	if len(args) < 2 || args[0].Null || args[1].Null {
-		return errors.New("Invalid Number of arguments")
+		return errors.New("Invalid arguments")
+	}
+	entry := Entry{
+		Type: TypeString,
+	}
+	var parse_time int64
+	if len(args) > 2 {
+		if len(args) < 4 {
+			return errors.New("Invalid arguments")
+		} else if args[2].Null || args[3].Null {
+			return errors.New("Invalid arguments")
+		} else if args[2].Typ != resp.BulkString {
+			return errors.New("Invalid arguments")
+		} else if time_unit := strings.ToUpper(args[2].String()); time_unit != "EX" && time_unit != "PX" {
+			return errors.New("Invalid arguments")
+		} else {
+			var err error
+			parse_time, err = strconv.ParseInt(args[3].String(), 10, 64)
+			if err != nil {
+				return errors.New("Invalid arguments")
+			}
+		}
 	}
 	var key string
 	switch arg := args[0]; arg.Typ {
@@ -58,13 +82,18 @@ func (s *Server) SetHandler(c net.Conn, args []resp.Value) error {
 	default:
 		return errors.New("UnSupported Key Type")
 	}
-	if !(args[1].Typ == resp.BulkString) {
+	if args[1].Typ != resp.BulkString {
 		return errors.New("UnSupported Value Type")
 	}
-	val := args[1].Bulk
-	entry := Entry{
-		Type: TypeString,
-		Val:  val,
+
+	entry.Val = args[1].Bulk
+	if parse_time > 0 {
+		switch time_unit := strings.ToUpper(args[2].String()); time_unit {
+		case "EX":
+			entry.ExpiresAt = time.Now().Add(time.Duration(parse_time) * time.Second)
+		case "PX":
+			entry.ExpiresAt = time.Now().Add(time.Duration(parse_time) * time.Millisecond)
+		}
 	}
 	s.store.Set(key, entry)
 	v := resp.Value{
@@ -77,20 +106,22 @@ func (s *Server) SetHandler(c net.Conn, args []resp.Value) error {
 }
 func (s *Server) GetHandler(c net.Conn, args []resp.Value) error {
 	if len(args) < 1 || args[0].Null {
-		return errors.New("Invalid Number of arguments")
+		return errors.New("Invalid arguments")
 	}
 	key := args[0].String()
+	v := resp.Value{
+		Typ: resp.BulkString,
+	}
 	value, exists := s.store.Get(key)
 	if !exists {
-		return errors.New("Invalid Key")
-	}
-	bulkvalue, ok := value.Val.([]byte)
-	if !ok {
-		return errors.New("WRONGTYPE Operation against a key holding the wrong kind of value")
-	}
-	v := resp.Value{
-		Typ:  resp.BulkString,
-		Bulk: bulkvalue,
+		v.Null = true
+		// return errors.New("Invalid Key")
+	} else {
+		bulkvalue, ok := value.Val.([]byte)
+		if !ok {
+			return errors.New("WRONGTYPE Operation against a key holding the wrong kind of value")
+		}
+		v.Bulk = bulkvalue
 	}
 	RESPByte, err := v.Marshal()
 	_, err = c.Write(RESPByte)
