@@ -13,7 +13,7 @@ var _ = net.Listen
 var _ = os.Exit
 
 const host = "127.0.0.1"
-const port = "1234"
+const port = "6379"
 
 func handleConnection(con net.Conn) error {
 	fmt.Println("Connection received...", con.RemoteAddr().String())
