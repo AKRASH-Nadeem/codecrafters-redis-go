@@ -1,6 +1,7 @@
 package server
 
 import (
+	"fmt"
 	"sync"
 	"time"
 )
@@ -38,22 +39,24 @@ func (s *Store) Get(key string) (Entry, bool) {
 	if !ok {
 		return Entry{}, false
 	}
-	if !entry.ExpiresAt.IsZero() && time.Now().After(entry.ExpiresAt) {
-		s.mu.Lock()
-		current, exists := s.data[key]
-		if exists {
-			if !entry.ExpiresAt.IsZero() && time.Now().After(entry.ExpiresAt) {
-				delete(s.data, key)
-				s.mu.Unlock()
-				return Entry{}, false
-			}
-			s.mu.Unlock()
-			return current, true
-		}
-		return Entry{}, false
-
+	if entry.ExpiresAt.IsZero() || !time.Now().After(entry.ExpiresAt) {
+		return entry, true
 	}
-	return entry, true
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	current, exists := s.data[key]
+	if !exists {
+		return Entry{}, false
+	}
+
+	if !current.ExpiresAt.IsZero() && time.Now().After(current.ExpiresAt) {
+		delete(s.data, key)
+		return Entry{}, false
+	}
+
+	return current, true
 }
 
 func (s *Store) Set(key string, entry Entry) {
@@ -62,10 +65,65 @@ func (s *Store) Set(key string, entry Entry) {
 	s.data[key] = entry
 }
 
-func (s *Store) Delete(key string) bool {
+func (s *Store) Delete(keys ...string) uint64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, exists := s.data[key]
-	delete(s.data, key)
-	return exists
+
+	now := time.Now()
+	var deleted uint64
+
+	for _, key := range keys {
+		entry, exists := s.data[key]
+
+		if !exists {
+			continue
+		}
+
+		delete(s.data, key)
+
+		if entry.ExpiresAt.IsZero() || !now.After(entry.ExpiresAt) {
+			deleted++
+		}
+
+	}
+	return deleted
+}
+
+func (s *Store) Push(key string, elements [][]byte, left bool, onlyIfExists bool) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var entry Entry
+	var exists bool
+
+	entry, exists = s.data[key]
+
+	if !exists {
+		if onlyIfExists {
+			return 0, nil
+		}
+		entry = Entry{
+			Type: TypeList,
+			Val:  make([][]byte, 0, len(elements)),
+		}
+	} else if entry.Type != TypeList {
+		return 0, fmt.Errorf("WRONGTYPE Operation against a key holding the wrong kind of value")
+	}
+	list, ok := entry.Val.([][]byte)
+	if !ok {
+		return 0, fmt.Errorf("WRONGTYPE Operation against a key holding the wrong kind of value")
+	}
+	if left {
+		newlist := make([][]byte, 0, len(elements)+len(list))
+		for i, el := range elements {
+			newlist[len(elements)-1-i] = el
+		}
+		copy(newlist[len(elements):], list)
+		list = newlist
+	} else {
+		list = append(list, elements...)
+	}
+
+	entry.Val = list
+	s.data[key] = entry
+	return len(list), nil
 }

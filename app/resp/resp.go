@@ -40,7 +40,7 @@ func (v Value) String() string {
 	case Error:
 		return "(error) " + v.Str
 	case Integer:
-		return string(v.Num)
+		return strconv.FormatInt(v.Num, 10)
 	case BulkString:
 		return string(v.Bulk)
 	case Array:
@@ -52,6 +52,42 @@ func (v Value) String() string {
 	default:
 		return fmt.Sprintf("unknown RESP type: %q", v.Typ)
 	}
+}
+
+func ToStrings(values []Value) ([]string, error) {
+	res := make([]string, len(values))
+	for i, item := range values {
+		switch item.Typ {
+		case BulkString:
+			if item.Null {
+				return nil, fmt.Errorf("ERR Protocol error: invalid bulk length")
+			}
+			res[i] = string(item.Bulk)
+		case SimpleString:
+			res[i] = item.Str
+		default:
+			return nil, fmt.Errorf("ERR invalid argument type: %v", item.Typ)
+		}
+	}
+	return res, nil
+}
+
+func ToBulkStringBytes(values []Value) ([][]byte, error) {
+	res := make([][]byte, len(values))
+	for i, item := range values {
+		switch item.Typ {
+		case BulkString:
+			if item.Null {
+				return nil, fmt.Errorf("ERR Protocol error: invalid bulk length")
+			}
+			res[i] = item.Bulk
+		case SimpleString:
+			res[i] = []byte(item.Str)
+		default:
+			return nil, fmt.Errorf("ERR invalid argument type: %v", item.Typ)
+		}
+	}
+	return res, nil
 }
 
 func (v *Value) Marshal() ([]byte, error) {

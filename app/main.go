@@ -38,7 +38,7 @@ func commandDispatcher(v resp.Value, c net.Conn) error {
 		_, err := c.Write([]byte("-ERR unkown Command '" + command + "'\r\n"))
 		return err
 	}
-	return handler(c, args)
+	return handler(c, strings.ToUpper(command), args)
 }
 
 func handleConnection(con net.Conn) error {

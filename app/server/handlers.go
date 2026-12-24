@@ -2,6 +2,7 @@ package server
 
 import (
 	"errors"
+	"fmt"
 	"net"
 	"strconv"
 	"strings"
@@ -10,7 +11,7 @@ import (
 	"github.com/codecrafters-io/redis-starter-go/app/resp"
 )
 
-type commandHandler func(c net.Conn, args []resp.Value) error
+type commandHandler func(c net.Conn, command string, args []resp.Value) error
 
 type Server struct {
 	store    *Store
@@ -25,11 +26,13 @@ func NewServer(store *Store) *Server {
 		"SET":    s.SetHandler,
 		"GET":    s.GetHandler,
 		"DELETE": s.DeleteHandler,
+		"LPUSH":  s.PushHandler,
+		"RPUSH":  s.PushHandler,
 	}
 	return s
 }
 
-func (s *Server) EchoHandler(c net.Conn, args []resp.Value) error {
+func (s *Server) EchoHandler(c net.Conn, command string, args []resp.Value) error {
 	RESPByte, err := args[0].Marshal()
 	if err != nil {
 		return err
@@ -38,7 +41,7 @@ func (s *Server) EchoHandler(c net.Conn, args []resp.Value) error {
 	return err
 }
 
-func (s *Server) PingHandler(c net.Conn, args []resp.Value) error {
+func (s *Server) PingHandler(c net.Conn, command string, args []resp.Value) error {
 	v := resp.Value{
 		Typ: resp.SimpleString,
 		Str: "PONG",
@@ -48,7 +51,7 @@ func (s *Server) PingHandler(c net.Conn, args []resp.Value) error {
 	return err
 }
 
-func (s *Server) SetHandler(c net.Conn, args []resp.Value) error {
+func (s *Server) SetHandler(c net.Conn, command string, args []resp.Value) error {
 	if len(args) < 2 || args[0].Null || args[1].Null {
 		return errors.New("Invalid arguments")
 	}
@@ -104,7 +107,7 @@ func (s *Server) SetHandler(c net.Conn, args []resp.Value) error {
 	_, err = c.Write(RESPByte)
 	return err
 }
-func (s *Server) GetHandler(c net.Conn, args []resp.Value) error {
+func (s *Server) GetHandler(c net.Conn, command string, args []resp.Value) error {
 	if len(args) < 1 || args[0].Null {
 		return errors.New("Invalid arguments")
 	}
@@ -128,12 +131,59 @@ func (s *Server) GetHandler(c net.Conn, args []resp.Value) error {
 	return err
 }
 
-func (s *Server) DeleteHandler(c net.Conn, args []resp.Value) error {
+func (s *Server) DeleteHandler(c net.Conn, command string, args []resp.Value) error {
+	if len(args) < 1 {
+		return errors.New("Invalid Arguments")
+	}
+	args_strings, err := resp.ToStrings(args)
+	if err != nil {
+		return err
+	}
+	n := s.store.Delete(args_strings...)
+
 	v := resp.Value{
-		Typ: resp.SimpleString,
-		Str: "PONG",
+		Typ: resp.Integer,
+		Num: int64(n),
 	}
 	RESPByte, err := v.Marshal()
+	_, err = c.Write(RESPByte)
+	return err
+}
+
+func (s *Server) PushHandler(c net.Conn, command string, args []resp.Value) error {
+	if len(args) < 2 {
+		return fmt.Errorf("Invalid Arguments")
+	}
+	if args[0].Null {
+		return fmt.Errorf("Invalid Argument")
+	}
+	key := args[0].String()
+	argsbytes, err := resp.ToBulkStringBytes(args[1:])
+	if err != nil {
+		return err
+	}
+	var PCount int
+	var PErr error
+	switch command {
+	case "LPUSH":
+		PCount, PErr = s.store.Push(key, argsbytes, true, false)
+	case "RPUSH":
+		PCount, PErr = s.store.Push(key, argsbytes, false, false)
+	default:
+		return fmt.Errorf("Invalid Argument")
+	}
+	if PErr != nil {
+		return PErr
+	}
+
+	RESPValue := resp.Value{
+		Typ: resp.Integer,
+		Num: int64(PCount),
+	}
+	RESPByte, err := RESPValue.Marshal()
+	if err != nil {
+		return err
+	}
 	_, err = c.Write(RESPByte)
 	return err
 }
