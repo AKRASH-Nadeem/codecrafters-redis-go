@@ -89,6 +89,16 @@ func ToBulkStringBytes(values []Value) ([][]byte, error) {
 	}
 	return res, nil
 }
+func ToBulkStringArray(values [][]byte) ([]Value, error) {
+	res := make([]Value, len(values))
+	for i, item := range values {
+		res[i] = Value{
+			Typ:  BulkString,
+			Bulk: item,
+		}
+	}
+	return res, nil
+}
 
 func (v *Value) Marshal() ([]byte, error) {
 	switch v.Typ {

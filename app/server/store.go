@@ -127,3 +127,48 @@ func (s *Store) Push(key string, elements [][]byte, left bool, onlyIfExists bool
 	s.data[key] = entry
 	return len(list), nil
 }
+
+func (s *Store) LRange(key string, start int, stop int) ([][]byte, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	entry, exists := s.data[key]
+	if !exists {
+		return [][]byte{}, nil
+	}
+	if entry.Type != TypeList {
+		return nil, fmt.Errorf("WRONGTYPE Operation against a key holding the wrong kind of value")
+	}
+
+	list, ok := entry.Val.([][]byte)
+	if !ok {
+		return nil, fmt.Errorf("WRONGTYPE Operation against a key holding the wrong kind of value")
+	}
+
+	length := len(list)
+
+	if length == 0 {
+		return [][]byte{}, nil
+	}
+
+	if start < 0 {
+		start = length + start
+	}
+	if stop < 0 {
+		stop = length + stop
+	}
+
+	if start < 0 {
+		start = 0
+	}
+	if stop >= length {
+		stop = length - 1
+	}
+	if start > stop || start >= length {
+		return [][]byte{}, nil
+	}
+	results := make([][]byte, stop-start+1)
+
+	copy(results, list[start:stop+1])
+	return results, nil
+}

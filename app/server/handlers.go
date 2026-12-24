@@ -28,6 +28,7 @@ func NewServer(store *Store) *Server {
 		"DELETE": s.DeleteHandler,
 		"LPUSH":  s.PushHandler,
 		"RPUSH":  s.PushHandler,
+		"LRANGE": s.LRangeHandler,
 	}
 	return s
 }
@@ -185,5 +186,40 @@ func (s *Server) PushHandler(c net.Conn, command string, args []resp.Value) erro
 		return err
 	}
 	_, err = c.Write(RESPByte)
+	return err
+}
+
+func (s *Server) LRangeHandler(c net.Conn, command string, args []resp.Value) error {
+	if len(args) < 3 {
+		return fmt.Errorf("Invalid Arguments")
+	}
+	key := args[0]
+	start := args[1]
+	stop := args[2]
+	if (key.Null || key.Typ != resp.BulkString) || (start.Null || start.Typ != resp.BulkString) || (stop.Null || stop.Typ != resp.BulkString) {
+		return fmt.Errorf("Invalid Arguments")
+	}
+	IntStart, star_ok := strconv.ParseInt(start.String(), 10, 64)
+	IntStop, sto_ok := strconv.ParseInt(stop.String(), 10, 64)
+	if star_ok != nil || sto_ok != nil {
+		return fmt.Errorf("Invalid Arguments")
+	}
+	results, err := s.store.LRange(key.String(), int(IntStart), int(IntStop))
+	if err != nil {
+		return err
+	}
+	results_val, err := resp.ToBulkStringArray(results)
+	if err != nil {
+		return err
+	}
+	RESPVal := resp.Value{
+		Typ:   resp.Array,
+		Array: results_val,
+	}
+	RESPBytes, err := RESPVal.Marshal()
+	if err != nil {
+		return err
+	}
+	_, err = c.Write(RESPBytes)
 	return err
 }
