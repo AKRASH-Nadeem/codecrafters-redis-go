@@ -113,7 +113,7 @@ func (s *Store) Push(key string, elements [][]byte, left bool, onlyIfExists bool
 		return 0, fmt.Errorf("WRONGTYPE Operation against a key holding the wrong kind of value")
 	}
 	if left {
-		newlist := make([][]byte, 0, len(elements)+len(list))
+		newlist := make([][]byte, len(elements)+len(list))
 		for i, el := range elements {
 			newlist[len(elements)-1-i] = el
 		}
