@@ -15,9 +15,9 @@ import (
 
 const host = "127.0.0.1"
 
-const port = "1234"
+// const port = "1234"
 
-// const port = "6379"
+const port = "6379"
 
 var RedisStore *server.Store = server.NewStore()
 var Server *server.Server = server.NewServer(RedisStore)
