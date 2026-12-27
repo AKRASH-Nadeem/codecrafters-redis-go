@@ -30,6 +30,7 @@ func NewServer(store *Store) *Server {
 		"RPUSH":  s.PushHandler,
 		"LRANGE": s.LRangeHandler,
 		"LLEN":   s.LLenHandler,
+		"LPOP":   s.LPopHandler,
 	}
 	return s
 }
@@ -249,4 +250,62 @@ func (s *Server) LLenHandler(c net.Conn, command string, args []resp.Value) erro
 	_, err = c.Write(RESPByte)
 	return err
 
+}
+
+func (s *Server) LPopHandler(c net.Conn, command string, args []resp.Value) error {
+	var array [][]byte
+	var err error
+	var RESPVal resp.Value
+	switch len(args) {
+	case 1:
+		if args[0].Typ != resp.BulkString || args[0].Null {
+			return fmt.Errorf("Invalid Arguments")
+		}
+		key := args[0].String()
+		array, err = s.store.LPop(key, 1)
+		if err != nil {
+			return err
+		}
+		if len(array) < 1 {
+			RESPVal = resp.Value{
+				Typ:  resp.BulkString,
+				Null: true,
+			}
+		} else {
+			RESPVal = resp.Value{
+				Typ:  resp.BulkString,
+				Bulk: array[0],
+			}
+		}
+	case 2:
+		var num int
+		var numErr error
+		if args[1].Typ != resp.BulkString || args[1].Null {
+			return fmt.Errorf("Invalid Arguments")
+		} else if num, numErr = strconv.Atoi(args[1].String()); numErr != nil {
+			return fmt.Errorf("Invalid Arguments")
+		}
+		key := args[0].String()
+		array, err = s.store.LPop(key, num)
+		if err != nil {
+			return err
+		}
+		val_array, arrErr := resp.ToBulkStringArray(array)
+		if arrErr != nil {
+			return arrErr
+		}
+		RESPVal = resp.Value{
+			Typ:   resp.Array,
+			Array: val_array,
+		}
+	default:
+		return fmt.Errorf("Invalid Arguments")
+	}
+
+	RESPByte, byteErr := RESPVal.Marshal()
+	if byteErr != nil {
+		return byteErr
+	}
+	_, err = c.Write(RESPByte)
+	return err
 }

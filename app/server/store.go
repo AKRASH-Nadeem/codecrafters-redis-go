@@ -185,3 +185,29 @@ func (s *Store) LLen(key string) (int, error) {
 	length := len(entry.Val.([][]byte))
 	return length, nil
 }
+
+func (s *Store) LPop(key string, noOfElements int) ([][]byte, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	entry, exists := s.data[key]
+
+	if !exists {
+		return [][]byte{}, nil
+	} else if entry.Type != TypeList {
+		return nil, fmt.Errorf("WRONGTYPE Operation against a key holding the wrong kind of value")
+	}
+
+	list := entry.Val.([][]byte)
+	var removed [][]byte
+	if len(list) > 0 && noOfElements > 0 {
+		removed = list[:noOfElements]
+		list = list[noOfElements:]
+	} else {
+		return [][]byte{}, nil
+	}
+	entry.Val = list
+	fmt.Println("Entry : ", entry)
+	s.data[key] = entry
+	return removed, nil
+
+}
