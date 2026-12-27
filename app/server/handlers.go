@@ -29,6 +29,7 @@ func NewServer(store *Store) *Server {
 		"LPUSH":  s.PushHandler,
 		"RPUSH":  s.PushHandler,
 		"LRANGE": s.LRangeHandler,
+		"LLEN":   s.LLenHandler,
 	}
 	return s
 }
@@ -222,4 +223,30 @@ func (s *Server) LRangeHandler(c net.Conn, command string, args []resp.Value) er
 	}
 	_, err = c.Write(RESPBytes)
 	return err
+}
+
+func (s *Server) LLenHandler(c net.Conn, command string, args []resp.Value) error {
+	if len(args) != 1 {
+		return fmt.Errorf("Invalid Arguments")
+	} else if args[0].Typ != resp.BulkString {
+		return fmt.Errorf("Invalid Arguments")
+	}
+
+	length, error := s.store.LLen(args[0].String())
+	if error != nil {
+		return error
+	}
+
+	RESPVal := resp.Value{
+		Typ: resp.Integer,
+		Num: int64(length),
+	}
+	RESPByte, err := RESPVal.Marshal()
+	if err != nil {
+		return err
+	}
+
+	_, err = c.Write(RESPByte)
+	return err
+
 }

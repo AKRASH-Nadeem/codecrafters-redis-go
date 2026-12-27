@@ -172,3 +172,16 @@ func (s *Store) LRange(key string, start int, stop int) ([][]byte, error) {
 	copy(results, list[start:stop+1])
 	return results, nil
 }
+
+func (s *Store) LLen(key string) (int, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	entry, exists := s.data[key]
+	if !exists {
+		return 0, nil
+	} else if entry.Type != TypeList {
+		return 0, fmt.Errorf("WRONGTYPE Operation against a key holding the wrong kind of value")
+	}
+	length := len(entry.Val.([][]byte))
+	return length, nil
+}
